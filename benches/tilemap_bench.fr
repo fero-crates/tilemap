@@ -1,0 +1,47 @@
+//! Benchmarks on a map of 256 x 256 tiles.
+
+use math::IVec2;
+use tilemap::{Rule, TileMap, TileSet};
+
+const SIDE: i32 = 256;
+
+fn map() -> (TileMap, u16) {
+    let mut set = TileSet::new();
+    let rock = set.add(Rule::Blob(0));
+    let mut map = TileMap::new(SIDE as u32, SIDE as u32, 1, set);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if (x * 7 + y * 13) % 5 != 0 {
+                map.set(0, IVec2::new(x, y), rock);
+            }
+        }
+    }
+    map.refresh();
+    (map, rock)
+}
+
+#[bench]
+fn dig_one_tile(b: &mut std::bench::Bencher) {
+    let (mut map, rock) = map();
+    let p = IVec2::new(100, 100);
+    b.iter(|| {
+        let next = if map.get(0, p) == 0 { rock } else { 0 };
+        map.set(0, p, next);
+        map.refresh()
+    });
+}
+
+#[bench]
+fn whole_map(b: &mut std::bench::Bencher) {
+    b.iter(map);
+}
+
+#[bench]
+fn visible_part(b: &mut std::bench::Bencher) {
+    let (map, _) = map();
+    b.iter(|| {
+        map.visible(0, IVec2::new(90, 100), IVec2::new(130, 124))
+            .map(|(_, n)| n)
+            .sum::<u32>()
+    });
+}

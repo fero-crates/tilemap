@@ -1,0 +1,104 @@
+use math::IVec2;
+
+use crate::Neighbors;
+
+/// How the picture of a tile is chosen. Pictures have numbers; what they stand for is up to you,
+/// for example the position in a tile sheet.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Rule {
+    /// Always the same picture.
+    Single(u32),
+    /// One of `count` pictures from `first` on, different from tile to tile but always the same
+    /// for the same position.
+    Random {
+        /// The first picture.
+        first: u32,
+        /// Number of pictures.
+        count: u32,
+    },
+    /// 16 pictures from this one on, in the order of [`Neighbors::edges`]: walls, pipes, fences.
+    Edges(u32),
+    /// 47 pictures from this one on, in the order of [`Neighbors::blob`]: ground, rock, water.
+    Blob(u32),
+}
+
+impl Rule {
+    /// The picture for a position with these neighbours.
+    pub fn picture(self, p: IVec2, neighbors: Neighbors) -> u32 {
+        match self {
+            Rule::Single(first) => first,
+            Rule::Random { first, count } => {
+                let mut h = (p.x as u32).wrapping_mul(374_761_393);
+                h = h.wrapping_add((p.y as u32).wrapping_mul(668_265_263));
+                h = (h ^ h >> 13).wrapping_mul(1_274_126_177);
+                first + (h ^ h >> 16) % count.max(1)
+            }
+            Rule::Edges(first) => first + neighbors.edges() as u32,
+            Rule::Blob(first) => first + neighbors.blob() as u32,
+        }
+    }
+}
+
+/// The materials a map can be made of.
+#[derive(Clone, Debug, Default)]
+pub struct TileSet {
+    /// Rule and group of the materials from 1 on.
+    materials: Vec<(Rule, u16)>,
+}
+
+impl TileSet {
+    /// Creates a set without materials.
+    pub fn new() -> TileSet {
+        TileSet::default()
+    }
+
+    /// Adds a material and returns its number. The first one is 1, as 0 means no tile.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are 65535 materials already.
+    pub fn add(&mut self, rule: Rule) -> u16 {
+        let n = self.materials.len() + 1;
+        assert!(n <= u16::MAX as usize, "too many materials");
+        self.materials.push((rule, n as u16));
+        n as u16
+    }
+
+    /// Lets two materials connect to each other like to themselves, as a wall does to a gate.
+    ///
+    /// Everything already joined to one of them is joined to both.
+    ///
+    /// # Panics
+    ///
+    /// Panics if one of the materials does not exist.
+    pub fn join(&mut self, a: u16, b: u16) {
+        let (keep, gone) = (self.group(a), self.group(b));
+        assert!(keep != 0 && gone != 0, "unknown material");
+        for m in &mut self.materials {
+            if m.1 == gone {
+                m.1 = keep;
+            }
+        }
+    }
+
+    /// Whether two materials connect to each other. No tile connects to nothing.
+    #[inline]
+    pub fn joined(&self, a: u16, b: u16) -> bool {
+        let group = self.group(a);
+        group != 0 && group == self.group(b)
+    }
+
+    /// The rule of a material.
+    #[inline]
+    pub fn rule(&self, material: u16) -> Option<Rule> {
+        self.materials
+            .get((material as usize).wrapping_sub(1))
+            .map(|m| m.0)
+    }
+
+    fn group(&self, material: u16) -> u16 {
+        self.materials
+            .get((material as usize).wrapping_sub(1))
+            .map_or(0, |m| m.1)
+    }
+}

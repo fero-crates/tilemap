@@ -1,0 +1,119 @@
+use math::IVec2;
+
+const AROUND: [(i32, i32); 8] = [
+    (1, 0),
+    (0, 1),
+    (-1, 0),
+    (0, -1),
+    (1, 1),
+    (-1, 1),
+    (-1, -1),
+    (1, -1),
+];
+
+/// The set of the eight neighbours a tile is joined to. `y` points south.
+///
+/// ```fero
+/// use math::IVec2;
+/// use tilemap::Neighbors;
+///
+/// // A wall from west to east.
+/// let n = Neighbors::around(IVec2::new(4, 2), |p| p.y == 2);
+/// assert_eq!(n, Neighbors::EAST | Neighbors::WEST);
+/// assert_eq!(n.edges(), 5);
+/// ```
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Neighbors(u8);
+
+impl Neighbors {
+    /// No neighbour.
+    pub const NONE: Neighbors = Neighbors(0);
+    /// The neighbour at x + 1.
+    pub const EAST: Neighbors = Neighbors(1);
+    /// The neighbour at y + 1.
+    pub const SOUTH: Neighbors = Neighbors(2);
+    /// The neighbour at x - 1.
+    pub const WEST: Neighbors = Neighbors(4);
+    /// The neighbour at y - 1.
+    pub const NORTH: Neighbors = Neighbors(8);
+    /// The diagonal neighbour between south and east.
+    pub const SOUTH_EAST: Neighbors = Neighbors(16);
+    /// The diagonal neighbour between south and west.
+    pub const SOUTH_WEST: Neighbors = Neighbors(32);
+    /// The diagonal neighbour between north and west.
+    pub const NORTH_WEST: Neighbors = Neighbors(64);
+    /// The diagonal neighbour between north and east.
+    pub const NORTH_EAST: Neighbors = Neighbors(128);
+
+    /// All neighbours of a position for which `joined` is true.
+    #[inline]
+    pub fn around(p: IVec2, mut joined: impl FnMut(IVec2) -> bool) -> Neighbors {
+        let mut bits = 0;
+        for (k, (dx, dy)) in AROUND.iter().enumerate() {
+            if joined(IVec2::new(p.x + dx, p.y + dy)) {
+                bits |= 1 << k;
+            }
+        }
+        Neighbors(bits)
+    }
+
+    /// Whether all neighbours of another set are in this one.
+    pub fn contains(self, other: Neighbors) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Number below 16 made of the four edges: east 1, south 2, west 4, north 8.
+    #[inline]
+    pub fn edges(self) -> usize {
+        (self.0 & 15) as usize
+    }
+
+    /// Without the diagonal neighbours which cannot be seen: those not between two joined edges.
+    #[inline]
+    pub fn visible(self) -> Neighbors {
+        let e = self.0 & 15;
+        // Bit k: both the edge k and the next one are joined.
+        let corners = e & (e >> 1 | e << 3);
+        Neighbors(e | self.0 & corners << 4)
+    }
+
+    /// Number below 47 for sets of tiles which also draw inner corners.
+    ///
+    /// [`Neighbors::blobs`] has the neighbours each number stands for.
+    #[inline]
+    pub fn blob(self) -> usize {
+        BLOB[self.visible().0 as usize] as usize
+    }
+
+    /// What each of the 47 numbers of [`Neighbors::blob`] looks like, for drawing or sorting a
+    /// tile sheet.
+    pub fn blobs() -> impl Iterator<Item = Neighbors> {
+        (0..=255u8).map(Neighbors).filter(|n| n.visible() == *n)
+    }
+}
+
+impl std::ops::BitOr for Neighbors {
+    type Output = Neighbors;
+
+    fn bitor(self, other: Neighbors) -> Neighbors {
+        Neighbors(self.0 | other.0)
+    }
+}
+
+const BLOB: [u8; 256] = blob_table();
+
+const fn blob_table() -> [u8; 256] {
+    let mut table = [0; 256];
+    let mut n = 0;
+    let mut i = 0;
+    while i < 256 {
+        let e = i & 15;
+        let corners = e & (e >> 1 | e << 3) & 15;
+        if i >> 4 & !corners == 0 {
+            table[i] = n;
+            n += 1;
+        }
+        i += 1;
+    }
+    table
+}

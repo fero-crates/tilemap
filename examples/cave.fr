@@ -1,0 +1,40 @@
+//! Digs through rock and prints the borders the 16 edge pictures make.
+//!
+//! Run with `fero run --example cave`.
+
+use math::IVec2;
+use tilemap::{Rule, TileMap, TileSet};
+
+/// Pictures in the order of `Neighbors::edges`: east 1, south 2, west 4, north 8.
+const LINES: [char; 16] = [
+    '·', '╶', '╷', '┌', '╴', '─', '┐', '┬', '╵', '└', '│', '├', '┘', '┴', '┤', '┼',
+];
+
+fn main() {
+    let mut set = TileSet::new();
+    let rock = set.add(Rule::Edges(0));
+    let (w, h) = (48, 14);
+    let mut map = TileMap::new(w, h, 1, set);
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            map.set(0, IVec2::new(x, y), rock);
+        }
+    }
+    map.refresh();
+    for x in 0..w as i32 {
+        let y = 7 + ((x as f32 * 0.4).sin() * 4.0) as i32;
+        for d in 0..3 {
+            map.set(0, IVec2::new(x, y + d), 0);
+        }
+    }
+    println!("{} chunks changed", map.refresh().len());
+    for y in 0..h as i32 {
+        let line: String = (0..w as i32)
+            .map(|x| {
+                map.picture(0, IVec2::new(x, y))
+                    .map_or(' ', |n| LINES[n as usize])
+            })
+            .collect();
+        println!("{line}");
+    }
+}

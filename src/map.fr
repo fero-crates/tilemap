@@ -1,0 +1,202 @@
+use math::IVec2;
+
+use crate::{Neighbors, TileSet};
+
+/// Tiles per side of a chunk.
+pub const CHUNK: u32 = 16;
+
+const EMPTY: u32 = u32::MAX;
+
+/// A square of [`CHUNK`] x [`CHUNK`] tiles in one layer.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Chunk {
+    /// The layer.
+    pub layer: usize,
+    /// Column, in chunks.
+    pub x: u32,
+    /// Row, in chunks.
+    pub y: u32,
+}
+
+#[derive(Clone, Debug)]
+struct Layer {
+    material: Vec<u16>,
+    picture: Vec<u32>,
+    dirty: Vec<bool>,
+}
+
+/// A map with one or more layers of tiles.
+///
+/// [`TileMap::set`] only remembers what changed. [`TileMap::refresh`] then chooses the pictures of
+/// the chunks around the changes again.
+#[derive(Clone, Debug)]
+pub struct TileMap {
+    width: u32,
+    height: u32,
+    set: TileSet,
+    layers: Vec<Layer>,
+}
+
+impl TileMap {
+    /// Creates an empty map.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a side is 0 or larger than 65535.
+    pub fn new(width: u32, height: u32, layers: usize, set: TileSet) -> TileMap {
+        let side = 1..=u16::MAX as u32;
+        assert!(side.contains(&width) && side.contains(&height), "unusable map size");
+        let tiles = width as usize * height as usize;
+        let chunks = width.div_ceil(CHUNK) as usize * height.div_ceil(CHUNK) as usize;
+        let layer = Layer {
+            material: vec![0; tiles],
+            picture: vec![EMPTY; tiles],
+            dirty: vec![false; chunks],
+        };
+        TileMap {
+            width,
+            height,
+            set,
+            layers: vec![layer; layers],
+        }
+    }
+
+    /// Tiles per row.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Number of rows.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// Number of layers.
+    pub fn layers(&self) -> usize {
+        self.layers.len()
+    }
+
+    /// Chunks per row and number of rows of chunks.
+    pub fn chunks(&self) -> (u32, u32) {
+        (self.width.div_ceil(CHUNK), self.height.div_ceil(CHUNK))
+    }
+
+    /// The materials.
+    pub fn tile_set(&self) -> &TileSet {
+        &self.set
+    }
+
+    #[inline]
+    fn index(&self, p: IVec2) -> Option<usize> {
+        let inside = p.x >= 0 && p.y >= 0 && p.x < self.width as i32 && p.y < self.height as i32;
+        if inside {
+            Some(p.y as usize * self.width as usize + p.x as usize)
+        } else {
+            None
+        }
+    }
+
+    /// Sets the material of a tile, 0 for none. Positions outside the map are ignored.
+    pub fn set(&mut self, layer: usize, p: IVec2, material: u16) {
+        let Some(i) = self.index(p) else { return };
+        let columns = self.width.div_ceil(CHUNK) as usize;
+        let l = &mut self.layers[layer];
+        if l.material[i] == material {
+            return;
+        }
+        l.material[i] = material;
+        // The neighbours may be in other chunks.
+        let c = CHUNK as i32;
+        for y in (p.y - 1).max(0) / c..=(p.y + 1).min(self.height as i32 - 1) / c {
+            for x in (p.x - 1).max(0) / c..=(p.x + 1).min(self.width as i32 - 1) / c {
+                l.dirty[y as usize * columns + x as usize] = true;
+            }
+        }
+    }
+
+    /// The material of a tile, 0 for none and outside the map.
+    #[inline]
+    pub fn get(&self, layer: usize, p: IVec2) -> u16 {
+        self.index(p).map_or(0, |i| self.layers[layer].material[i])
+    }
+
+    /// The neighbours of a tile its material connects to.
+    pub fn neighbors(&self, layer: usize, p: IVec2) -> Neighbors {
+        let own = self.get(layer, p);
+        Neighbors::around(p, |q| self.set.joined(own, self.get(layer, q)))
+    }
+
+    /// Chooses the pictures of all changed chunks and returns these chunks.
+    pub fn refresh(&mut self) -> Vec<Chunk> {
+        let columns = self.width.div_ceil(CHUNK);
+        let mut changed = Vec::new();
+        for layer in 0..self.layers.len() {
+            for i in 0..self.layers[layer].dirty.len() {
+                if !std::mem::take(&mut self.layers[layer].dirty[i]) {
+                    continue;
+                }
+                let chunk = Chunk {
+                    layer,
+                    x: i as u32 % columns,
+                    y: i as u32 / columns,
+                };
+                let (left, top, columns, rows) = self.span(chunk);
+                for i in 0..columns * rows {
+                    let p = IVec2::new((left + i % columns) as i32, (top + i / columns) as i32);
+                    let picture = self
+                        .set
+                        .rule(self.get(layer, p))
+                        .map_or(EMPTY, |r| r.picture(p, self.neighbors(layer, p)));
+                    let at = p.y as usize * self.width as usize + p.x as usize;
+                    self.layers[layer].picture[at] = picture;
+                }
+                changed.push(chunk);
+            }
+        }
+        changed
+    }
+
+    /// The picture of a tile as of the last [`TileMap::refresh`].
+    #[inline]
+    pub fn picture(&self, layer: usize, p: IVec2) -> Option<u32> {
+        match self.layers[layer].picture[self.index(p)?] {
+            EMPTY => None,
+            n => Some(n),
+        }
+    }
+
+    /// Left, top, columns and rows of a chunk.
+    fn span(&self, chunk: Chunk) -> (u32, u32, u32, u32) {
+        let (left, top) = (chunk.x * CHUNK, chunk.y * CHUNK);
+        let columns = CHUNK.min(self.width.saturating_sub(left));
+        (
+            left,
+            top,
+            columns,
+            CHUNK.min(self.height.saturating_sub(top)),
+        )
+    }
+
+    /// The tiles of a chunk, row by row. Chunks at the far edges may have fewer.
+    pub fn positions(&self, chunk: Chunk) -> impl Iterator<Item = IVec2> {
+        let (left, top, columns, rows) = self.span(chunk);
+        (0..columns * rows)
+            .map(move |i| IVec2::new((left + i % columns) as i32, (top + i / columns) as i32))
+    }
+
+    /// All tiles with a picture between two corners, both included.
+    pub fn visible(
+        &self,
+        layer: usize,
+        min: IVec2,
+        max: IVec2,
+    ) -> impl Iterator<Item = (IVec2, u32)> + '_ {
+        let (left, right) = (min.x.max(0), max.x.min(self.width as i32 - 1));
+        (min.y.max(0)..=max.y.min(self.height as i32 - 1)).flat_map(move |y| {
+            (left..=right).filter_map(move |x| {
+                let p = IVec2::new(x, y);
+                self.picture(layer, p).map(|n| (p, n))
+            })
+        })
+    }
+}

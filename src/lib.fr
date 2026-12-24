@@ -1,0 +1,48 @@
+//! Layered tile maps for games whose tiles pick their picture by looking at their neighbours.
+//!
+//! - [`TileMap`]: layers of materials. After changes, only the chunks around them are worked out
+//!   again.
+//! - [`TileSet`] and [`Rule`]: how each material looks and what it connects to, with 16 pictures
+//!   for walls and pipes or 47 for ground and rock.
+//! - [`Neighbors`]: the masks behind it, to use with a map of your own.
+//! - `TileRenderer` (feature `gpu`): draws the visible chunks with one instanced call per row.
+//!
+//! # Quick start
+//!
+//! ```fero
+//! use math::IVec2;
+//! use tilemap::{Rule, TileMap, TileSet};
+//!
+//! let mut set = TileSet::new();
+//! let wall = set.add(Rule::Edges(0));
+//! let gate = set.add(Rule::Single(16));
+//! set.join(wall, gate);
+//!
+//! let mut map = TileMap::new(64, 64, 1, set);
+//! for x in 3..8 {
+//!     map.set(0, IVec2::new(x, 5), if x == 5 { gate } else { wall });
+//! }
+//! assert_eq!(map.refresh().len(), 1); // one chunk changed
+//! assert_eq!(map.picture(0, IVec2::new(3, 5)), Some(1)); // open to the east only
+//! assert_eq!(map.picture(0, IVec2::new(4, 5)), Some(5)); // east and west
+//! assert_eq!(map.picture(0, IVec2::new(5, 5)), Some(16));
+//! assert_eq!(map.picture(0, IVec2::new(9, 5)), None);
+//! ```
+//!
+//! # Features
+//!
+//! - `gpu`: `TileRenderer`.
+
+#![deny(missing_docs)]
+
+mod map;
+mod neighbors;
+#[cfg(feature = "gpu")]
+mod renderer;
+mod set;
+
+pub use map::{CHUNK, Chunk, TileMap};
+pub use neighbors::Neighbors;
+#[cfg(feature = "gpu")]
+pub use renderer::{TileCamera, TileRenderer, TileRendererDescriptor};
+pub use set::{Rule, TileSet};

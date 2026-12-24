@@ -1,0 +1,171 @@
+//! Draws a map into a texture and reads it back.
+
+#![cfg(feature = "gpu")]
+
+use atlas::UvRect;
+use gpu::{
+    Backends, BufferDescriptor, BufferUsages, Color, CommandEncoderDescriptor, Device,
+    DeviceDescriptor, Extent3d, Instance, LoadOp, Origin3d, Queue, RenderPassColorAttachment,
+    RenderPassDescriptor, RequestAdapterOptions, SamplerDescriptor, StoreOp, TexelCopyBufferInfo,
+    TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect, TextureDescriptor,
+    TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+};
+use math::{IVec2, Vec2};
+use tilemap::{Rule, TileCamera, TileMap, TileRenderer, TileRendererDescriptor, TileSet};
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+/// A device, or `None` where there is none and `FERO_GPU_REQUIRE_DEVICE` does not ask for one.
+fn device() -> Option<(Device, Queue)> {
+    let instance = Instance::new(Backends::PRIMARY);
+    match instance.request_adapter(&RequestAdapterOptions::default()) {
+        Ok(a) => Some(a.request_device(&DeviceDescriptor::default()).unwrap()),
+        Err(e) => {
+            let required = std::env::var("FERO_GPU_REQUIRE_DEVICE").is_ok();
+            assert!(!required, "no GPU adapter: {e}");
+            None
+        }
+    }
+}
+
+fn descriptor(size: u32, usage: TextureUsages) -> TextureDescriptor<'static> {
+    let (w, h) = if size == 0 { (2, 1) } else { (size, size) };
+    TextureDescriptor {
+        label: None,
+        size: Extent3d::d2(w, h),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage,
+    }
+}
+
+#[test]
+fn draws_only_what_the_camera_sees() {
+    let Some((device, queue)) = device() else { return };
+    // A sheet of two pixels: red, green.
+    let sheet = device
+        .create_texture(&descriptor(
+            0,
+            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        ))
+        .unwrap();
+    queue
+        .write_texture(
+            TexelCopyTextureInfo {
+                texture: &sheet,
+                mip_level: 0,
+                origin: Origin3d::ZERO,
+                aspect: TextureAspect::All,
+            },
+            &[RED, GREEN].concat(),
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(8),
+                rows_per_image: Some(1),
+            },
+            Extent3d::d2(2, 1),
+        )
+        .unwrap();
+    let sheet_view = sheet
+        .create_view(&TextureViewDescriptor::default())
+        .unwrap();
+    let sampler = device
+        .create_sampler(&SamplerDescriptor::default())
+        .unwrap();
+
+    let mut set = TileSet::new();
+    let red = set.add(Rule::Single(0));
+    let green = set.add(Rule::Single(1));
+    let mut map = TileMap::new(40, 40, 2, set);
+    let desc = TileRendererDescriptor {
+        format: TextureFormat::Rgba8Unorm,
+        blend: None,
+        sheet: &sheet_view,
+        sampler: &sampler,
+        pictures: &[
+            UvRect::new(0.0, 0.0, 0.5, 1.0),
+            UvRect::new(0.5, 0.0, 1.0, 1.0),
+        ],
+    };
+    map.set(0, IVec2::new(33, 34), red);
+    let mut renderer = TileRenderer::new(&device, &queue, &desc, &mut map).unwrap();
+    // Changes after the renderer was made, one of them in a layer which is not drawn.
+    map.set(0, IVec2::new(35, 34), green);
+    map.set(1, IVec2::new(32, 32), green);
+
+    const SIDE: u32 = 64;
+    let target = device
+        .create_texture(&descriptor(
+            SIDE,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        ))
+        .unwrap();
+    let view = target
+        .create_view(&TextureViewDescriptor::default())
+        .unwrap();
+    // 16 pixels per tile: x and y from 32 to 36.
+    let camera = TileCamera {
+        center: Vec2::new(34.0, 34.0),
+        zoom: 16.0,
+        size: Vec2::new(SIDE as f32, SIDE as f32),
+    };
+    renderer.prepare(&queue, &mut map, &camera).unwrap();
+    let out = device
+        .create_buffer(&BufferDescriptor {
+            label: None,
+            size: (SIDE * SIDE * 4) as u64,
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        })
+        .unwrap();
+    let mut enc = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
+    {
+        let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+            label: None,
+            color_attachments: &[RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                load_op: LoadOp::Clear(Color::BLACK),
+                store_op: StoreOp::Store,
+            }],
+            depth_stencil_attachment: None,
+        });
+        renderer.draw(&mut pass, 0);
+    }
+    enc.copy_texture_to_buffer(
+        TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: Origin3d::ZERO,
+            aspect: TextureAspect::All,
+        },
+        TexelCopyBufferInfo {
+            buffer: &out,
+            layout: TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SIDE * 4),
+                rows_per_image: Some(SIDE),
+            },
+        },
+        Extent3d::d2(SIDE, SIDE),
+    );
+    queue.submit(vec![enc.finish()]).unwrap();
+    let data = out
+        .read_blocking(&device, 0, (SIDE * SIDE * 4) as u64)
+        .unwrap();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let i = ((y * SIDE + x) * 4) as usize;
+            let want = match (32 + x / 16, 32 + y / 16) {
+                (33, 34) => RED,
+                (35, 34) => GREEN,
+                _ => BLACK,
+            };
+            assert_eq!(&data[i..i + 4], &want, "pixel {x},{y}");
+        }
+    }
+}

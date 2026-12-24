@@ -1,0 +1,21 @@
+[package]
+name = "tilemap"
+version = "0.1.0"
+description = "Layered tile maps with 16 and 47 tile auto-tiling, dirty chunks and an optional instanced GPU renderer"
+license = "MIT"
+repository = "https://github.com/fero-crates/tilemap"
+authors = ["Fero Contributors"]
+categories = ["game-development", "graphics"]
+keywords = ["tilemap", "autotile", "bitmask", "chunks", "2d"]
+
+[dependencies]
+math = "0.2.1"
+atlas = { version = "0.2.0", optional = true }
+gpu = { version = "0.3.5", optional = true }
+
+[features]
+default = []
+gpu = ["dep:gpu", "dep:atlas"]
+
+[doc]
+all-features = true
