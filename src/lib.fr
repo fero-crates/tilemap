@@ -5,7 +5,7 @@
 //! - [`TileSet`] and [`Rule`]: how each material looks and what it connects to, with 16 pictures
 //!   for walls and pipes or 47 for ground and rock.
 //! - [`Neighbors`]: the masks behind it, to use with a map of your own.
-//! - `TileRenderer` (feature `gpu`): draws the visible chunks with one instanced call per row.
+//! - [`TileRenderer`] (feature `gpu`): draws the visible chunks with one instanced call per row.
 //!
 //! # Quick start
 //!
@@ -31,7 +31,7 @@
 //!
 //! # Features
 //!
-//! - `gpu`: `TileRenderer`.
+//! - `gpu`: [`TileRenderer`].
 
 #![deny(missing_docs)]
 

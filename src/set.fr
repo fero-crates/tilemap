@@ -31,10 +31,10 @@ impl Rule {
                 let mut h = (p.x as u32).wrapping_mul(374_761_393);
                 h = h.wrapping_add((p.y as u32).wrapping_mul(668_265_263));
                 h = (h ^ h >> 13).wrapping_mul(1_274_126_177);
-                first + (h ^ h >> 16) % count.max(1)
+                first.saturating_add((h ^ h >> 16) % count.max(1))
             }
-            Rule::Edges(first) => first + neighbors.edges() as u32,
-            Rule::Blob(first) => first + neighbors.blob() as u32,
+            Rule::Edges(first) => first.saturating_add(neighbors.edges() as u32),
+            Rule::Blob(first) => first.saturating_add(neighbors.blob() as u32),
         }
     }
 }

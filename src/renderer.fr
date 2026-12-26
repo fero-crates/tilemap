@@ -1,3 +1,5 @@
+use std::fmt;
+
 use atlas::UvRect;
 use gpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayoutDescriptor,
@@ -44,7 +46,87 @@ pub struct TileRendererDescriptor<'a> {
     pub pictures: &'a [UvRect],
 }
 
+impl<'a> fmt::Debug for TileRendererDescriptor<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("TileRendererDescriptor")
+            .field("format", &self.format)
+            .field("blend", &self.blend)
+            .field("pictures_len", &self.pictures.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Draws a [`TileMap`]. The tiles stay on the GPU; only changed chunks are sent again.
+///
+/// # Examples
+///
+/// ```fero,no_run
+/// use atlas::UvRect;
+/// use gpu::{
+///     Backends, CommandEncoderDescriptor, DeviceDescriptor, Extent3d, Instance,
+///     RenderPassDescriptor, RequestAdapterOptions, SamplerDescriptor, TextureDescriptor,
+///     TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+/// };
+/// use math::{IVec2, Vec2};
+/// use tilemap::{Rule, TileCamera, TileMap, TileRenderer, TileRendererDescriptor, TileSet};
+///
+/// let instance = Instance::new(Backends::PRIMARY);
+/// let adapter = instance
+///     .request_adapter(&RequestAdapterOptions::default())
+///     .unwrap();
+/// let (device, queue) = adapter
+///     .request_device(&DeviceDescriptor::default())
+///     .unwrap();
+///
+/// let sheet = device
+///     .create_texture(&TextureDescriptor {
+///         label: None,
+///         size: Extent3d::d2(16, 16),
+///         mip_level_count: 1,
+///         sample_count: 1,
+///         dimension: TextureDimension::D2,
+///         format: TextureFormat::Rgba8Unorm,
+///         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+///     })
+///     .unwrap();
+/// let sheet_view = sheet
+///     .create_view(&TextureViewDescriptor::default())
+///     .unwrap();
+/// let sampler = device
+///     .create_sampler(&SamplerDescriptor::default())
+///     .unwrap();
+///
+/// let mut set = TileSet::new();
+/// let grass = set.add(Rule::Single(0));
+/// let mut map = TileMap::new(32, 32, 1, set);
+/// map.set(0, IVec2::new(4, 4), grass);
+///
+/// let desc = TileRendererDescriptor {
+///     format: TextureFormat::Rgba8Unorm,
+///     blend: None,
+///     sheet: &sheet_view,
+///     sampler: &sampler,
+///     pictures: &[UvRect::new(0.0, 0.0, 1.0, 1.0)],
+/// };
+/// let mut renderer = TileRenderer::new(&device, &queue, &desc, &mut map).unwrap();
+/// let camera = TileCamera {
+///     center: Vec2::new(4.0, 4.0),
+///     zoom: 16.0,
+///     size: Vec2::new(640.0, 480.0),
+/// };
+/// renderer.prepare(&queue, &mut map, &camera).unwrap();
+///
+/// let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: None });
+/// {
+///     let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+///         label: None,
+///         color_attachments: &[],
+///         depth_stencil_attachment: None,
+///     });
+///     renderer.draw(&mut pass, 0);
+/// }
+/// queue.submit(vec![encoder.finish()]).unwrap();
+/// ```
 pub struct TileRenderer {
     pipeline: RenderPipeline,
     group: BindGroup,
@@ -57,6 +139,17 @@ pub struct TileRenderer {
     /// Visible columns and rows of chunks, the ends not included.
     seen: [u32; 4],
     bytes: Vec<u8>,
+}
+
+impl fmt::Debug for TileRenderer {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("TileRenderer")
+            .field("chunks", &self.chunks)
+            .field("layers", &self.layers)
+            .field("pictures_len", &self.pictures.len())
+            .field("seen", &self.seen)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TileRenderer {
@@ -203,6 +296,10 @@ impl TileRenderer {
     /// Refreshes the map, sends the changed chunks and sets the camera. Call it once per frame,
     /// before drawing, and leave [`TileMap::refresh`] to it.
     ///
+    /// If `camera.zoom <= 0.0`, either dimension of `camera.size` is `<= 0.0`, or any camera
+    /// component is non-finite, no chunks are marked visible and subsequent [`TileRenderer::draw`]
+    /// calls draw nothing.
+    ///
     /// # Panics
     ///
     /// Panics if the map has another size than the one the renderer was made for.
@@ -218,6 +315,18 @@ impl TileRenderer {
         );
         for chunk in map.refresh() {
             self.send(queue, map, chunk)?;
+        }
+        let valid_camera = camera.zoom.is_finite()
+            && camera.zoom > 0.0
+            && camera.size.x.is_finite()
+            && camera.size.y.is_finite()
+            && camera.size.x > 0.0
+            && camera.size.y > 0.0
+            && camera.center.x.is_finite()
+            && camera.center.y.is_finite();
+        if !valid_camera {
+            self.seen = [0; 4];
+            return Ok(());
         }
         let scale = camera.size.recip() * (camera.zoom * 2.0);
         self.bytes.clear();

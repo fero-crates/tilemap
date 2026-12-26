@@ -168,4 +168,21 @@ fn draws_only_what_the_camera_sees() {
             assert_eq!(&data[i..i + 4], &want, "pixel {x},{y}");
         }
     }
+
+    // Debug formatting and degenerate camera guards.
+    assert!(format!("{desc:?}").contains("TileRendererDescriptor"));
+    assert!(format!("{renderer:?}").contains("TileRenderer"));
+
+    let zero_zoom = TileCamera {
+        center: Vec2::new(34.0, 34.0),
+        zoom: 0.0,
+        size: Vec2::new(SIDE as f32, SIDE as f32),
+    };
+    renderer.prepare(&queue, &mut map, &zero_zoom).unwrap();
+    let zero_size = TileCamera {
+        center: Vec2::new(34.0, 34.0),
+        zoom: 16.0,
+        size: Vec2::new(0.0, 0.0),
+    };
+    renderer.prepare(&queue, &mut map, &zero_size).unwrap();
 }

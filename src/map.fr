@@ -97,6 +97,10 @@ impl TileMap {
     }
 
     /// Sets the material of a tile, 0 for none. Positions outside the map are ignored.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `layer >= self.layers()`.
     pub fn set(&mut self, layer: usize, p: IVec2, material: u16) {
         let Some(i) = self.index(p) else { return };
         let columns = self.width.div_ceil(CHUNK) as usize;
@@ -115,12 +119,20 @@ impl TileMap {
     }
 
     /// The material of a tile, 0 for none and outside the map.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `layer >= self.layers()`.
     #[inline]
     pub fn get(&self, layer: usize, p: IVec2) -> u16 {
         self.index(p).map_or(0, |i| self.layers[layer].material[i])
     }
 
     /// The neighbours of a tile its material connects to.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `layer >= self.layers()`.
     pub fn neighbors(&self, layer: usize, p: IVec2) -> Neighbors {
         let own = self.get(layer, p);
         Neighbors::around(p, |q| self.set.joined(own, self.get(layer, q)))
@@ -157,6 +169,10 @@ impl TileMap {
     }
 
     /// The picture of a tile as of the last [`TileMap::refresh`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `layer >= self.layers()`.
     #[inline]
     pub fn picture(&self, layer: usize, p: IVec2) -> Option<u32> {
         match self.layers[layer].picture[self.index(p)?] {
@@ -185,12 +201,17 @@ impl TileMap {
     }
 
     /// All tiles with a picture between two corners, both included.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `layer >= self.layers()`.
     pub fn visible(
         &self,
         layer: usize,
         min: IVec2,
         max: IVec2,
     ) -> impl Iterator<Item = (IVec2, u32)> + '_ {
+        assert!(layer < self.layers.len(), "layer index out of bounds");
         let (left, right) = (min.x.max(0), max.x.min(self.width as i32 - 1));
         (min.y.max(0)..=max.y.min(self.height as i32 - 1)).flat_map(move |y| {
             (left..=right).filter_map(move |x| {

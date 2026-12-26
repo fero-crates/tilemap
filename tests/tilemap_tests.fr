@@ -136,3 +136,23 @@ fn updates_match_a_new_map() {
     }
     assert!(map.visible(0, at(3, 3), at(6, 5)).count() <= 12);
 }
+
+#[test]
+fn rule_picture_saturates_near_u32_max() {
+    assert_eq!(
+        Rule::Edges(u32::MAX - 2).picture(at(0, 0), Neighbors::EAST | Neighbors::WEST),
+        u32::MAX
+    );
+    assert_eq!(
+        Rule::Blob(u32::MAX - 1).picture(at(0, 0), Neighbors::EAST | Neighbors::SOUTH),
+        u32::MAX
+    );
+    assert_eq!(
+        Rule::Random {
+            first: u32::MAX,
+            count: 8,
+        }
+        .picture(at(3, 7), Neighbors::NONE),
+        u32::MAX
+    );
+}

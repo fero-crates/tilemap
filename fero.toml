@@ -1,6 +1,6 @@
 [package]
 name = "tilemap"
-version = "0.1.0"
+version = "0.1.1"
 description = "Layered tile maps with 16 and 47 tile auto-tiling, dirty chunks and an optional instanced GPU renderer"
 license = "MIT"
 repository = "https://github.com/fero-crates/tilemap"
