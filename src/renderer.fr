@@ -229,7 +229,7 @@ impl TileRenderer {
         })?;
         let module = device.create_shader_module(&ShaderModuleDescriptor {
             label: Some("tilemap"),
-            source: ShaderSource::Wgsl(include_str("tiles.wgsl")),
+            source: ShaderSource::Wgsl(include_str!("tiles.wgsl")),
         })?;
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("tilemap"),
