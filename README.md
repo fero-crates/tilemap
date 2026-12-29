@@ -16,7 +16,7 @@ Add `tilemap` to your `fero.toml`:
 ```toml
 [dependencies]
 math = "0.2.1"
-tilemap = "0.1"
+tilemap = "0.2"
 ```
 
 ```fero
